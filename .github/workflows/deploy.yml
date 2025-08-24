@@ -1,0 +1,67 @@
+name: Deploy Al Servidor Ubuntu
+
+on:
+  push: 
+    branches:
+      - deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v3
+
+      - name: Configurar clave SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+
+      - name: Agregar host SSH a known_hosts
+        run: |
+          ssh-keyscan -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Backup contenido dentro de dist/
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script: |
+            echo "Realizando backup del contenido dentro de dist/"
+            sudo mkdir -p ${{ secrets.DEPLOY_PATH }}/backups_parqueapp
+            TIMESTAMP=$(date +"%Y%m%d-%H%M%S")
+            if [ -d "${{ secrets.DEPLOY_PATH }}/dist" ]; then
+              sudo mkdir -p ${{ secrets.DEPLOY_PATH }}/backups_parqueapp/dist_content_$TIMESTAMP
+              sudo cp -r ${{ secrets.DEPLOY_PATH }}/dist/* ${{ secrets.DEPLOY_PATH }}/backups_parqueapp/dist_content_$TIMESTAMP/
+              echo "Backup del contenido dentro de dist/ guardado como dist_content_$TIMESTAMP"
+            else
+              echo "La carpeta dist/ no existe, no se realizó backup"
+            fi
+
+      - name: Limpiar contenido dentro de dist/
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script: |
+            echo "Limpiando contenido dentro de dist/"
+            sudo rm -rf ${{ secrets.DEPLOY_PATH }}/dist/*
+            echo "Contenido dentro de dist/ eliminado"
+
+      - name: Subir nuevos archivos a dist/
+        uses: appleboy/scp-action@v0.1.4
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          source: "dist/**"
+          target: ${{ secrets.DEPLOY_PATH }}/dist
+          rm: false
+          strip_components: 1
